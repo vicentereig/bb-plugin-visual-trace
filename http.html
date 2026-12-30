@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Reading a streaming HTTP response</title>
+<style>
+:root {
+  color-scheme:light dark;
+  --ink:var(--foreground,#172439);--paper:var(--card,#fff);
+  --dim:var(--muted-foreground,#546378);--line:var(--border,#d9e1eb);
+  --soft:var(--surface-recessed,#f2f5fa);--aqua:#20c6b5;
+  --sea:color-mix(in srgb,var(--ink) 61%,#00bdab);
+  --tint:color-mix(in srgb,var(--paper) 92%,var(--aqua));
+  --edge:color-mix(in srgb,var(--paper) 58%,var(--aqua));
+  --alert:color-mix(in srgb,var(--ink) 55%,#e27100);
+  --mono:var(--font-mono,ui-monospace,SFMono-Regular,Menlo,monospace);
+}
+@media (prefers-color-scheme:dark) {
+ :root {--ink:var(--foreground,#edf3fe);--paper:var(--card,#191f2c);--dim:var(--muted-foreground,#afbed0);
+ --line:var(--border,#364258);--soft:var(--surface-recessed,#232e40)}
+}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);font:14px/1.5 var(--font-sans,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif)}
+main{margin:auto;max-width:920px;padding:6px 0}
+h1,h2,p{margin:0}
+header{position:relative;isolation:isolate;border-radius:16px;overflow:hidden;padding:22px 24px;color:#fff;background:linear-gradient(112deg,#0d1934 3%,#153665 65%,#27778a)}
+.sky{position:absolute;height:100%;right:0;top:0;z-index:-1;max-width:68%;mask-image:linear-gradient(to right,transparent,#000 38%)}
+.simulation{font-size:13px;font-weight:600}
+header .simulation{color:#a7e6ea;margin-bottom:6px}
+h1{font:normal clamp(23px,4.3vw,34px)/1.22 Georgia,serif;letter-spacing:-.03em;text-wrap:balance;max-width:78%}
+header .spark{transform-box:fill-box;transform-origin:center}
+.running .spark{animation:twinkle 1.8s ease-in-out infinite alternate}
+@keyframes twinkle{to{opacity:.55;transform:scale(.72)}}
+.wire{display:flex;align-items:center;gap:12px;margin:17px 1px 14px;font:500 11.5px var(--mono);color:var(--dim)}
+.endpoint{color:var(--ink);font-weight:600}
+#status{color:var(--sea)}
+.track{display:flex;gap:4px;flex:1;align-items:center}
+.track span{box-shadow:inset 0 0 0 1px var(--line);height:8px;flex:1;border-radius:2px;transition:background .16s}
+.track .arrived{background:var(--sea);box-shadow:none}
+.track .fragment{background:repeating-linear-gradient(120deg,var(--alert) 0 3px,transparent 3px 6px);box-shadow:inset 0 0 0 1px var(--alert)}
+#count{min-width:76px;text-align:right}
+.views{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+article{border:1px solid var(--line);background:var(--paper);border-radius:14px;padding:16px 18px;display:flex;flex-direction:column;min-width:0}
+article.live{background:var(--tint);border-color:var(--edge)}
+h2{display:flex;align-items:center;gap:7px;letter-spacing:-.02em;font-size:15px;font-weight:650}
+h2 svg{color:var(--dim)}
+.live h2,.live h2 svg,.live b{color:var(--sea)}
+.copy{font-size:clamp(15px,2.15vw,18px);line-height:1.48;letter-spacing:-.012em}
+.window{display:grid;align-content:start;margin:15px 0;flex:1}
+.window>*{grid-area:1/1}
+.reserve{visibility:hidden}
+.placeholder{color:var(--dim);font-size:13px;align-self:center}
+.bars{display:grid;gap:10px;margin-bottom:14px}
+.bars i{height:8px;background:var(--soft);border-radius:5px;max-width:92%}
+.bars i:nth-child(2){max-width:80%}
+.bars i:last-child{max-width:53%}
+.running .bars{animation:wait 1s ease-in-out infinite alternate}
+@keyframes wait{to{opacity:.4}}
+.current::after{content:"";display:inline-block;height:1em;border-right:2px solid var(--sea);vertical-align:-.1em;margin-left:2px}
+.running .current::after{animation:wait .48s ease-in-out infinite alternate}
+.foot{border-top:1px solid var(--line);padding-top:10px;color:var(--dim);font-size:12px;display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap}
+.live .foot{border-color:var(--edge)}
+b{color:var(--ink);font:600 12px var(--mono)}
+#insight{margin:14px 0;min-height:3em;font-size:14px;text-wrap:pretty}
+#insight strong{color:var(--sea)}
+.interrupted #insight strong,.interrupted #status{color:var(--alert)}
+button,summary,input{cursor:pointer;touch-action:manipulation}
+button{color:var(--ink);font-family:inherit;font-weight:550;font-size:13px;display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--paper);border:1px solid var(--line);padding:0 12px;height:36px;border-radius:9px}
+button:disabled{opacity:.47;cursor:default}
+button:hover:enabled{filter:brightness(.94)}
+button:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid var(--sea);outline-offset:3px}
+#play{background:var(--ink);color:var(--paper);border-color:transparent;min-width:94px}
+#reset{width:36px;padding:0}
+.timebar,.buttons{display:flex;gap:8px;align-items:center}
+.timebar{gap:14px;margin-bottom:10px}
+input{flex:1;min-width:0;margin:0;height:24px;accent-color:var(--sea)}
+time{font:600 12px var(--mono);white-space:nowrap}
+.buttons{flex-wrap:wrap}
+#stop{margin-left:auto}
+details{margin-top:16px;border-top:1px solid var(--line);padding:12px 0 0;font-size:13px}
+summary{font-weight:550}
+pre{margin:12px 0;padding:16px;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--soft);border-radius:12px;font:12px/1.5 var(--mono)}
+details p{color:var(--dim);margin-top:10px}
+[hidden]{display:none!important}
+small{display:block;color:var(--dim);font-size:11.5px;margin-top:8px}
+@media(max-width:540px){
+ main{display:grid;grid-template-columns:minmax(0,1fr)}
+ .timebar{grid-row:3;margin-bottom:4px}
+ .buttons{grid-row:4;margin-bottom:12px}
+ header{padding:12px 16px}.sky{max-width:60%}h1{max-width:76%}
+ .wire{font-size:10px;gap:7px;margin:13px 0}.track{gap:2px}#count{min-width:0}
+ .views{grid-template-columns:1fr;gap:8px}
+ .reserve{display:none}
+ .window{min-height:3em}
+ .bars{display:none}
+ article{padding:10px 12px}
+ .window{margin:9px 0}.foot{padding-top:7px}.placeholder{align-self:center}
+
+ .copy{font-size:14px}.foot,b{font-size:11px}
+ #insight{font-size:13px;margin:12px 0;min-height:4.5em}
+ .buttons{display:grid;grid-template-columns:1fr 1.15fr 1.13fr auto;gap:6px}
+ .buttons button{padding:0 5px;font-size:12px;width:100%;min-height:44px}
+ #play{min-width:0}#reset{grid-column:4;grid-row:1;width:44px}
+ .buttons svg{display:none}#reset svg{display:block}
+}
+@media(prefers-reduced-motion:reduce){*,:after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<svg class="sky" viewBox="0 0 400 112" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
+ <defs>
+  <radialGradient id="glow"><stop stop-color="#fff"/><stop offset=".14" stop-color="#acf8ff" stop-opacity=".6"/><stop offset="1" stop-color="#3cdadd" stop-opacity="0"/></radialGradient>
+  <pattern id="stars" width="93" height="59" patternUnits="userSpaceOnUse"><g fill="#e1fbff"><circle cx="7" cy="8" r="1"/><circle cx="40" cy="25" r=".7"/><circle cx="12" cy="46" r=".6"/><circle cx="80" cy="49" r="1.25"/><circle cx="60" cy="3" r=".55"/><circle cx="87" cy="16" r=".65"/></g></pattern>
+ </defs>
+ <rect width="400" height="112" fill="url(#stars)" opacity=".72"/>
+ <g transform="translate(331 36)"><circle r="39" fill="url(#glow)"/><path class="spark" fill="white" d="M0-19Q1-2 15 0Q1 2 0 19Q-1 2-15 0Q-1-2 0-19"/></g>
+ <path fill="#376080" d="M0 110L120 85 169 99 245 62 292 91 327 68 372 84 400 69V112H0"/>
+ <path fill="#b0d7df" opacity=".8" d="M212 78L245 62 269 77 248 70 242 75 235 71Z"/>
+ <path fill="#193853" d="M0 110L138 93 183 75 219 93 247 80 275 92 299 78 342 99 400 76V112H0"/>
+ <path fill="#0b1c35" d="M0 112L142 105 205 96 287 105 361 81 400 86V112Z"/>
+</svg>
+<div class="simulation">Simulated HTTP response</div>
+<h1>Why do stars twinkle?</h1>
+</header>
+<div class="wire">
+ <span class="endpoint">POST /answer</span><span id="status"></span>
+ <div class="track" aria-hidden="true"></div><span id="count"></span>
+</div>
+<div class="views">
+ <article class="live" aria-labelledby="incremental">
+  <h2 id="incremental"><svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 10h3l2-7 4 14 2-11 2 4h3" stroke-linejoin="round" stroke-linecap="round"/></svg>Show text as it arrives</h2>
+  <div class="window">
+   <div class="copy reserve" aria-hidden="true"></div>
+   <p class="copy" id="stream"></p>
+  </div>
+  <div class="foot"><span>First text</span><b id="early"></b></div>
+ </article>
+ <article aria-labelledby="buffered">
+  <h2 id="buffered"><svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="3" width="14" height="14" rx="3"/><path d="M6 7h8M6 10h8M6 13h5"/></svg>Wait for the full response</h2>
+  <div class="window">
+   <div class="copy reserve" aria-hidden="true"></div>
+   <div class="placeholder" id="waiting"><div class="bars" aria-hidden="true"><i></i><i></i><i></i></div><span id="waitText"></span></div>
+   <p class="copy" id="buffer"></p>
+  </div>
+  <div class="foot"><span>First text</span><b id="late"></b></div>
+ </article>
+</div>
+<p id="insight" role="status"><strong></strong> <span></span></p>
+<div class="timebar">
+ <input id="seek" type="range" min="0" max="6000" step="50" value="2400" aria-label="Response time">
+ <time id="clock"></time>
+</div>
+<div class="buttons">
+ <button id="play">Play</button>
+ <button id="reset" title="Return to the start" aria-label="Return to the start"><svg width="17" height="17" viewBox="0 0 20 20" stroke="currentColor" fill="none" stroke-width="1.7" aria-hidden="true"><path d="M3 9a7 7 0 1 1 2 6M3 3v6h6"/></svg></button>
+ <button id="stop">Stop reading</button>
+ <button id="drop">Disconnect</button>
+</div>
+<details>
+ <summary>See the HTTP response</summary>
+ <p>Each solid bar is a complete event. Stripes mean only part has arrived. The app adds text after the blank line ending each event. This view shows the headers and decoded body, with HTTP chunk framing removed.</p>
+ <pre id="wire"></pre>
+ <p id="cleanup"></p>
+</details>
+<small>One response, two display choices. Times are illustrative.</small>
+</main>
+<script type="application/json" id="fixture">
+{"headersAt":200,"end":6000,"events":[
+  [600,"Moving air"],
+  [1200," bends starlight"],
+  [1800," on its way"],
+  [2400," to your eyes."],
+  [3200," As the air shifts,"],
+  [4000," the light changes direction"],
+  [4800," and the star appears"],
+  [6000," to flicker."]
+]}
+</script>
+<script>
+const $ = selector => document.querySelector(selector);
+const {events, headersAt, end} = JSON.parse($("#fixture").textContent);
+const fullText = events.map(e => e[1]).join("");
+document.querySelectorAll(".reserve").forEach(el => el.textContent = fullText);
+const blocks = events.map(() => $(".track").appendChild(document.createElement("span")));
+let time = Number($("#seek").value);
+let exit = "";
+let animation = null;
+const seconds = ms => (ms/1000).toFixed(2).replace(/0$/, "")+" s";
+let previousFrame;
+function paint() {
+  const done = time >= end;
+  const received = events.filter(([at]) => at <= time);
+  const n = received.length;
+  const text = received.map(e => e[1]).join("");
+  const partial = n < events.length && time >= events[n][0]-200;
+  const active = !exit && !done;
+  const running = animation !== null;
+  $("#seek").value = time;
+  $("#seek").setAttribute("aria-valuetext",seconds(time));
+  $("#clock").textContent = seconds(time)+" / "+seconds(end);
+  const frame = [n,partial,exit,done,running,time===0,time<headersAt].join("/");
+  if (frame === previousFrame) return;
+  previousFrame = frame;
+  $("main").classList.toggle("running",running);
+  $("main").classList.toggle("interrupted",!!exit);
+  $("#status").textContent = time < headersAt ? (exit ? "No reply" : "Request") : "200 OK";
+  blocks.forEach((b,i) => b.className = i<n ? "arrived" : (partial && i===n ? "fragment":""));
+  $("#count").textContent = n+" / "+events.length+" events";
+  $("#buffer").textContent = done ? fullText : "";
+  $("#waiting").hidden = done;
+  $(".bars").hidden = !!exit;
+  $("#waitText").textContent = exit ? "No answer shown" : "Waiting for the whole answer…";
+  const answer = text || (exit ? "No answer shown" : "Waiting for the first event…");
+  if ($("#stream").textContent !== answer) $("#stream").textContent = answer;
+  $("#stream").classList.toggle("placeholder",!n);
+  $("#stream").classList.toggle("current",active && n>0);
+  $("#early").textContent = n ? seconds(events[0][0]) : exit ? "None" : "Waiting";
+  $("#late").textContent = done ? seconds(end) : exit ? "None" : "Waiting";
+  let lead, note;
+  if (exit) {
+    lead = exit === "drop" ? "Connection lost." : "You stopped reading.";
+    note = n ? "The streaming view keeps "+text.split(" ").length+" words. The other view never displayed an answer." :
+      "No complete event arrived, so neither view has text to keep.";
+    if (partial) note += " The unfinished event is discarded.";
+  } else if (done) {
+    lead = "Same answer. Same finish time.";
+    note = "Streaming let you start reading "+seconds(end-events[0][0])+" sooner.";
+  } else if (n) {
+    lead = "You can already start reading.";
+    note = "The other view will stay blank until the response ends at "+seconds(end)+".";
+  } else {
+    lead = time < headersAt ? "One request goes out." : "The server has replied.";
+    note = "The first complete event arrives at "+seconds(events[0][0])+".";
+  }
+  if ($("#insight strong").textContent!==lead) $("#insight strong").textContent = lead;
+  if ($("#insight span").textContent!==note) $("#insight span").textContent = note;
+  const label = running ? "Pause" : !active ? "Replay" : time ? "Continue" : "Play";
+  if ($("#play").textContent !== label) $("#play").textContent = label;
+  $("#stop").disabled = $("#drop").disabled = !active;
+  $("#wire").textContent = time < headersAt ? (exit ? "No headers received." : "Awaiting headers…") :
+    "HTTP/1.1 200 OK\nContent-Type: text/event-stream\nTransfer-Encoding: chunked\n\n"+
+    received.map(([,answer])=>"data: "+JSON.stringify({answer})+"\n\n").join("")+
+    (partial ? 'data: {"answer":"' : "");
+  $("#cleanup").textContent = time < headersAt ?
+    (exit === "drop" ? "The connection failed before a response arrived." :
+      exit ? "Reading stopped before a response arrived." : "Waiting for response headers.") : active ?
+    "The response is open. The app waits for a complete event before showing more text." :
+    exit ? "Reading ended early. Only complete events contributed text." :
+    "The response ended. Both views now show the complete answer.";
+}
+function pause() {
+  cancelAnimationFrame(animation);
+  animation = null;
+}
+function seek(value) {
+  pause();
+  time = value;
+  exit = "";
+  paint();
+}
+$("#play").onclick = () => {
+  if (animation !== null) {pause();paint();return;}
+  if (exit || time===end) seek(0);
+  const start = performance.now()-time;
+  function tick(now) {
+    const next = Math.min(end,Math.max(time,Math.floor((now-start)/50)*50));
+    if (next === end) pause();
+    else animation = requestAnimationFrame(tick);
+    if (next !== time) {time=next;paint();}
+  }
+  animation=requestAnimationFrame(tick);
+  paint();
+};
+$("#seek").oninput = e => seek(Number(e.target.value));
+$("#reset").onclick = () => seek(0);
+for (const name of ["drop","stop"]) $("#"+name).onclick = () => {
+  pause();
+  exit = name;
+  paint();
+};
+paint();
+</script>
+</body>
+</html>

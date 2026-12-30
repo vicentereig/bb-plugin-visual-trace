@@ -1,0 +1,59 @@
+{
+  "name": "bb-plugin-visual-trace",
+  "version": "0.2.0",
+  "type": "module",
+  "keywords": [
+    "bb-plugin",
+    "diagrams",
+    "streaming",
+    "http",
+    "ruby",
+    "code-walkthrough"
+  ],
+  "engines": {
+    "bb": ">=0.52",
+    "bbPluginSdk": ">=0.6.255",
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
+  },
+  "bb": {
+    "name": "Visual Trace",
+    "description": "Step through code in BB chat. Interrupt a streaming response, follow Ruby cleanup or trace a process from your own code.",
+    "branding": {
+      "icon": "Zap"
+    },
+    "server": "./server.ts",
+    "app": "./app.tsx"
+  },
+  "devDependencies": {
+    "@get-bb/plugin-sdk": "0.6.255",
+    "@testing-library/react": "^16.3.3",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "cron-parser": "^5.5.0",
+    "esbuild": "^0.28.2",
+    "hono": "^4.11.9",
+    "jsdom": "^31.3.0",
+    "playwright-core": "^1.66.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tsx": "^4.23.18",
+    "typescript": "^5.7.0"
+  },
+  "scripts": {
+    "embed": "node scripts/embed.mjs",
+    "build": "npm run embed && tsc && bb plugin build",
+    "test": "npm run check:embed && npm run build && node --import tsx --test test/*.test.mjs && ruby test/exa_test.rb",
+    "browser": "npm run build && node --test test/browser.mjs",
+    "check:embed": "node scripts/embed.mjs --check"
+  },
+  "license": "MIT",
+  "bbMarketplace": {
+    "category": "thread-content",
+    "screenshots": [
+      "./screenshots/http.png",
+      "./screenshots/cleanup.png"
+    ]
+  }
+}
